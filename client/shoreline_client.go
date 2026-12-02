@@ -2,12 +2,8 @@ package client
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/mdblp/go-common/v2/blperr"
-	"github.com/mdblp/go-common/v2/http/request"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -15,31 +11,42 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mdblp/go-common/v2/blperr"
 	"github.com/mdblp/go-common/v2/clients/status"
+	"github.com/mdblp/go-common/v2/http/request"
 	log "github.com/sirupsen/logrus"
 )
 
-const serverAuthErrorKind = "shoreline-connection"
+const (
+	serverAuthErrorKind = "shoreline-connection"
+
+	defaultTokenRefreshInterval = 6 * time.Hour
+	defaultTokenGetInterval     = 30 * time.Second
+	// serverLoginTimeout bounds a single /serverlogin call, whatever the configuration of the http client
+	serverLoginTimeout = 30 * time.Second
+)
 
 type (
 	Client struct {
-		host           string        // host url
-		httpClient     *http.Client  // store a reference to the http client so we can reuse it
-		config         *ClientConfig // Configuration for the client
-		mut            sync.Mutex
-		serverToken    string         // stores the most recently received server token
-		closed         chan chan bool // Channel to communicate that the object has been closed
-		acquiringToken bool           // flag set when the serverLoginLoop is running
+		host        string       // host url
+		httpClient  *http.Client // store a reference to the http client so we can reuse it
+		config      *Config      // Configuration for the client
+		mut         sync.Mutex
+		serverToken string // stores the most recently received server token
+
+		ctx    context.Context    // cancelled by Close: stops the token loop and aborts in-flight requests
+		cancel context.CancelFunc // cancels ctx
+		wg     sync.WaitGroup     // tracks the token loop goroutine
 	}
 
-	ClientBuilder struct {
-		host       string        // host url
-		httpClient *http.Client  // store a reference to the http client so we can reuse it
-		config     *ClientConfig // Configuration for the client
+	Builder struct {
+		host       string       // host url
+		httpClient *http.Client // store a reference to the http client so we can reuse it
+		config     *Config      // Configuration for the client
 
 	}
 
-	ClientConfig struct {
+	Config struct {
 		Name                 string        `json:"name"`                 // The name of this server for use in obtaining a server token
 		Secret               string        `json:"secret"`               // The secret used along with the name to obtain a server token
 		TokenRefreshInterval time.Duration `json:"tokenRefreshInterval"` // The amount of time between refreshes of the server token
@@ -47,91 +54,117 @@ type (
 	}
 )
 
-func NewShorelineClientBuilder() *ClientBuilder {
-	return &ClientBuilder{
-		config: &ClientConfig{
-			TokenRefreshInterval: 6 * time.Hour,
+func NewShorelineClientBuilder() *Builder {
+	return &Builder{
+		config: &Config{
+			TokenRefreshInterval: defaultTokenRefreshInterval,
+			TokenGetInterval:     defaultTokenGetInterval,
 		},
 	}
 }
 
 // WithHost set the host
-func (b *ClientBuilder) WithHost(host string) *ClientBuilder {
+func (b *Builder) WithHost(host string) *Builder {
 	b.host = host
 	return b
 }
 
 // WithHTTPClient set the HTTP client
-func (b *ClientBuilder) WithHTTPClient(httpClient *http.Client) *ClientBuilder {
+func (b *Builder) WithHTTPClient(httpClient *http.Client) *Builder {
 	b.httpClient = httpClient
 	return b
 }
 
 // WithName sets the name of the server (config)
-func (b *ClientBuilder) WithName(val string) *ClientBuilder {
+func (b *Builder) WithName(val string) *Builder {
 	b.config.Name = val
 	return b
 }
 
 // WithSecret sets the secret (config)
-func (b *ClientBuilder) WithSecret(val string) *ClientBuilder {
+func (b *Builder) WithSecret(val string) *Builder {
 	b.config.Secret = val
 	return b
 }
 
 // WithTokenRefreshInterval sets the duration interval for token refresh (config)
-func (b *ClientBuilder) WithTokenRefreshInterval(val time.Duration) *ClientBuilder {
+func (b *Builder) WithTokenRefreshInterval(val time.Duration) *Builder {
 	b.config.TokenRefreshInterval = val
 	return b
 }
 
 // WithTokenGetInterval sets the duration interval for token initial ack (config)
-func (b *ClientBuilder) WithTokenGetInterval(val time.Duration) *ClientBuilder {
+func (b *Builder) WithTokenGetInterval(val time.Duration) *Builder {
 	b.config.TokenGetInterval = val
 	return b
 }
 
 // WithConfig sets the whole config
-func (b *ClientBuilder) WithConfig(val *ClientConfig) *ClientBuilder {
-	return b.WithName(val.Name).WithSecret(val.Secret).WithTokenRefreshInterval(time.Duration(val.TokenRefreshInterval)).WithTokenGetInterval(val.TokenGetInterval)
+func (b *Builder) WithConfig(val *Config) *Builder {
+	return b.WithName(val.Name).WithSecret(val.Secret).WithTokenRefreshInterval(val.TokenRefreshInterval).WithTokenGetInterval(val.TokenGetInterval)
 }
 
 // Build return client from builder
-func (b *ClientBuilder) Build() *Client {
+//
+// A zero or negative token interval is replaced by its default value.
+func (b *Builder) Build() *Client {
 
 	if b.host == "" {
-		panic("Shoreline requires a hostGetter to be set")
+		panic("Shoreline requires a host to be set")
 	}
 	if b.httpClient == nil {
 		b.httpClient = http.DefaultClient
 	}
 
+	config := *b.config
+	if config.TokenRefreshInterval <= 0 {
+		config.TokenRefreshInterval = defaultTokenRefreshInterval
+	}
+	if config.TokenGetInterval <= 0 {
+		config.TokenGetInterval = defaultTokenGetInterval
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Client{
 		httpClient: b.httpClient,
 		host:       b.host,
-		config:     b.config,
-
-		closed: make(chan chan bool),
+		config:     &config,
+		ctx:        ctx,
+		cancel:     cancel,
 	}
 }
 
 // NewShorelineClientFromEnv read the config from the environment variables
+//
+// Unset or invalid token intervals keep their default value.
 func NewShorelineClientFromEnv(httpClient *http.Client) *Client {
-	builder := NewShorelineClientBuilder()
-	host, _ := os.LookupEnv("SHORELINE_HOST")
-	name, _ := os.LookupEnv("SERVICE_NAME")
-	secret, _ := os.LookupEnv("SERVER_SECRET")
-	tokenRefreshInterval, _ := os.LookupEnv("SHORELINE_TOKEN_REFRESH_INTERVAL")
-	tokenGetInterval, _ := os.LookupEnv("SHORELINE_TOKEN_GET_INTERVAL")
-	tokenRefreshDuration, _ := time.ParseDuration(tokenRefreshInterval)
-	tokenGetDuration, _ := time.ParseDuration(tokenGetInterval)
-	return builder.WithHost(host).
+	builder := NewShorelineClientBuilder().
+		WithHost(os.Getenv("SHORELINE_HOST")).
 		WithHTTPClient(httpClient).
-		WithName(name).
-		WithSecret(secret).
-		WithTokenRefreshInterval(tokenRefreshDuration).
-		WithTokenGetInterval(tokenGetDuration).
-		Build()
+		WithName(os.Getenv("SERVICE_NAME")).
+		WithSecret(os.Getenv("SERVER_SECRET"))
+	if duration, ok := durationFromEnv("SHORELINE_TOKEN_REFRESH_INTERVAL"); ok {
+		builder.WithTokenRefreshInterval(duration)
+	}
+	if duration, ok := durationFromEnv("SHORELINE_TOKEN_GET_INTERVAL"); ok {
+		builder.WithTokenGetInterval(duration)
+	}
+	return builder.Build()
+}
+
+// durationFromEnv returns the positive duration held by the environment variable name.
+// It returns false when the variable is unset, empty or invalid, so the caller keeps its default value.
+func durationFromEnv(name string) (time.Duration, bool) {
+	value, found := os.LookupEnv(name)
+	if !found || value == "" {
+		return 0, false
+	}
+	duration, err := time.ParseDuration(value)
+	if err != nil || duration <= 0 {
+		log.Warnf("Ignoring invalid duration [%s] for %s, using the default value", value, name)
+		return 0, false
+	}
+	return duration, true
 }
 
 func (client *Client) getHost() (*url.URL, error) {
@@ -140,7 +173,7 @@ func (client *Client) getHost() (*url.URL, error) {
 	}
 	theURL, err := url.Parse(client.host)
 	if err != nil {
-		return nil, fmt.Errorf("Unable to parse urlString[%s]", client.host)
+		return nil, fmt.Errorf("Unable to parse urlString[%s]: %w", client.host, err)
 	}
 	return theURL, nil
 }
@@ -148,86 +181,64 @@ func (client *Client) getHost() (*url.URL, error) {
 // Start starts the client and makes it ready for us.  This must be done before using any of the functionality
 // that requires a server token
 func (client *Client) Start() error {
-	var err error
 	if client.config.Name == "" {
 		panic("shorelineClient requires a name to be set")
 	}
 	if client.config.Secret == "" {
 		panic("shorelineClient requires a secret to be set")
 	}
-	if err = client.serverLogin(); err != nil {
+	hasToken := true
+	if err := client.serverLogin(); err != nil {
 		log.Printf("Error on initial server token acquisition, [%v]", err)
-		go client.serverLoginLoop(true)
-	} else {
-		go client.refreshTokenLoop()
+		hasToken = false
 	}
+	client.wg.Add(1)
+	go client.tokenLoop(hasToken)
 	return nil
 }
 
-func (client *Client) serverLoginLoop(launchRefreshTokenLoop bool) {
+// tokenLoop keeps the server token up to date until Close is called.
+// While no token has been acquired, or after a failed refresh, it retries every TokenGetInterval.
+// Otherwise it refreshes the token every TokenRefreshInterval.
+func (client *Client) tokenLoop(hasToken bool) {
+	defer client.wg.Done()
 	var attempts int64
-	client.mut.Lock()
-	if client.acquiringToken {
-		client.mut.Unlock()
-		return
-	}
-	client.acquiringToken = true
-	client.mut.Unlock()
 	for {
-		timer := time.After(time.Duration(client.config.TokenGetInterval))
-		select {
-		case twoWay := <-client.closed:
-			twoWay <- true
-			return
-		case <-timer:
-			err := client.serverLogin()
-			if err == nil {
-				log.Printf("Server token acquired successfully after %v attempts", attempts)
-				client.mut.Lock()
-				client.acquiringToken = false
-				client.mut.Unlock()
-				if launchRefreshTokenLoop {
-					go client.refreshTokenLoop()
-				}
-				return
-			} else {
-				attempts++
-				log.Printf("Error when getting server token (attempt %v). Error: %v", attempts, err)
-			}
+		wait := client.config.TokenRefreshInterval
+		if !hasToken {
+			wait = client.config.TokenGetInterval
 		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-client.ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+
+		if err := client.serverLogin(); err != nil {
+			if client.ctx.Err() != nil {
+				// Close was called while the request was in flight
+				return
+			}
+			attempts++
+			hasToken = false
+			log.Printf("Error when getting server token (attempt %v). Error: %v", attempts, err)
+			continue
+		}
+		if attempts > 0 {
+			log.Printf("Server token acquired successfully after %v attempts", attempts)
+		}
+		attempts = 0
+		hasToken = true
 	}
 }
 
-func (client *Client) refreshTokenLoop() {
-	for {
-		timer := time.After(time.Duration(client.config.TokenRefreshInterval))
-		select {
-		case twoWay := <-client.closed:
-			twoWay <- true
-			return
-		case <-timer:
-			client.mut.Lock()
-			acquireInProgress := client.acquiringToken
-			client.mut.Unlock()
-			if !acquireInProgress {
-				if err := client.serverLogin(); err != nil {
-					log.Printf("Error on  initial server token refresh, [%v]", err)
-					go client.serverLoginLoop(false)
-				}
-			}
-		}
-	}
-}
+// Close stops the token loop, aborts any in-flight token request and clears the token.
+// It can be called several times, and without a previous call to Start.
 func (client *Client) Close() {
-	twoWay := make(chan bool)
-	client.closed <- twoWay
-	<-twoWay
-	client.mut.Lock()
-	acquireInProgress := client.acquiringToken
-	client.mut.Unlock()
-	if acquireInProgress {
-		<-twoWay
-	}
+	client.cancel()
+	client.wg.Wait()
 	client.mut.Lock()
 	defer client.mut.Unlock()
 	client.serverToken = ""
@@ -237,17 +248,25 @@ func (client *Client) Close() {
 // secret that was passed in on the creation of the client object. If
 // successful, it stores the returned token in ServerToken.
 func (client *Client) serverLogin() error {
-	host, err := client.getHost()
 	if client.config.Name == "" {
 		panic("shorelineClient requires a name to be set")
 	}
 	if client.config.Secret == "" {
 		panic("shorelineClient requires a secret to be set")
 	}
+	host, err := client.getHost()
+	if err != nil {
+		return blperr.Newf(serverAuthErrorKind, "Failure to obtain a server token. Error = %s", err)
+	}
 
 	host.Path = path.Join(host.Path, "serverlogin")
 
-	req, _ := http.NewRequest("POST", host.String(), nil)
+	ctx, cancel := context.WithTimeout(client.ctx, serverLoginTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, host.String(), nil)
+	if err != nil {
+		return blperr.Newf(serverAuthErrorKind, "Failure to obtain a server token. Error = %s", err)
+	}
 	req.Header.Add("x-tidepool-server-name", client.config.Name)
 	req.Header.Add("x-tidepool-server-secret", client.config.Secret)
 
@@ -257,12 +276,15 @@ func (client *Client) serverLogin() error {
 	}
 	defer res.Body.Close()
 
-	if res.StatusCode != 200 {
+	if res.StatusCode != http.StatusOK {
 		return &status.StatusError{
 			Status: status.NewStatusf(res.StatusCode, "Unknown response code from service[%s]", req.URL),
 		}
 	}
 	token := res.Header.Get(request.LegacyTokenHeader)
+	if token == "" {
+		return blperr.Newf(serverAuthErrorKind, "No server token in the response from service[%s]", req.URL)
+	}
 
 	client.mut.Lock()
 	defer client.mut.Unlock()
@@ -271,119 +293,10 @@ func (client *Client) serverLogin() error {
 	return nil
 }
 
-func extractUserData(r io.Reader) (*UserData, error) {
-	var ud UserData
-	if err := json.NewDecoder(r).Decode(&ud); err != nil {
-		return nil, err
-	}
-	return &ud, nil
-}
-
-func extractUsersData(r io.Reader) ([]UserData, error) {
-	var ud []UserData
-	if err := json.NewDecoder(r).Decode(&ud); err != nil {
-		return nil, err
-	}
-	return ud, nil
-}
-
 // Return a valid service token
 func (client *Client) TokenProvide() string {
 	client.mut.Lock()
 	defer client.mut.Unlock()
 
 	return client.serverToken
-}
-
-// Get users with unverified email
-func (client *Client) GetUnverifiedUsers(ctx context.Context, token string) ([]UserData, error) {
-	req, err := request.NewGetBuilder(client.host).
-		WithPath("user").
-		WithAuthToken(token).WithQueryParams(map[string]string{"emailVerified": "false"}).
-		Build(ctx)
-
-	res, err := client.httpClient.Do(req)
-	if err != nil {
-		return nil, blperr.Newf(serverAuthErrorKind, "failure to get unverified users. Error = %v", err)
-	}
-	defer res.Body.Close()
-
-	switch res.StatusCode {
-	case http.StatusOK:
-		ud, err := extractUsersData(res.Body)
-		if err != nil {
-			return nil, err
-		}
-		return ud, nil
-	case http.StatusNoContent:
-		return []UserData{}, nil
-	default:
-		return nil, &status.StatusError{
-			Status: status.NewStatusf(res.StatusCode, "unknown response code from service[%s]", req.URL),
-		}
-	}
-}
-
-// Get user details for the given user (from legacy auth system)
-// In this case the userID could be the actual ID or an email address
-func (client *Client) GetUser(ctx context.Context, userId, token string) (*UserData, error) {
-	req, err := request.NewGetBuilder(client.host).
-		WithPath("user", userId).
-		WithAuthToken(token).Build(ctx)
-
-	if err != nil {
-		return nil, blperr.Newf(serverAuthErrorKind, "Failure to get a user. Error = %v", err)
-	}
-	res, err := client.httpClient.Do(req)
-	if err != nil {
-		return nil, blperr.Newf(serverAuthErrorKind, "Failure to get a user. Error = %v", err)
-	}
-	defer res.Body.Close()
-
-	switch res.StatusCode {
-	case http.StatusOK:
-		ud, err := extractUserData(res.Body)
-		if err != nil {
-			return nil, err
-		}
-		return ud, nil
-	case http.StatusNoContent:
-		return &UserData{}, nil
-	default:
-		return nil, &status.StatusError{
-			Status: status.NewStatusf(res.StatusCode, "Unknown response code from service[%s]", req.URL),
-		}
-	}
-}
-
-// Update a user in backloops legacy authentication db (shoreline)
-func (client *Client) UpdateUser(ctx context.Context, userId string, userUpdate UserUpdate, token string) error {
-	//structure that the update are given to us in
-	type updatesToApply struct {
-		Updates UserUpdate `json:"updates"`
-	}
-
-	req, err := request.NewPutBuilder(client.host).
-		WithPath("user", userId).
-		WithAuthToken(token).WithPayload(updatesToApply{Updates: userUpdate}).
-		Build(ctx)
-
-	if err != nil {
-		return blperr.Newf(serverAuthErrorKind, "Failure to update a user. Error = %v", err)
-	}
-
-	res, err := client.httpClient.Do(req)
-	if err != nil {
-		return blperr.Newf(serverAuthErrorKind, "Failure to update a user. Error = %v", err)
-	}
-	defer res.Body.Close()
-
-	switch res.StatusCode {
-	case http.StatusOK:
-		return nil
-	default:
-		return &status.StatusError{
-			Status: status.NewStatusf(res.StatusCode, "Unknown response code from service[%s]", req.URL),
-		}
-	}
 }

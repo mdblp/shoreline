@@ -140,22 +140,6 @@ func (c *Client) findUsers(ctx context.Context, filter interface{}, noResultMess
 	return results, nil
 }
 
-func (c *Client) ExistDirtyUser(ctx context.Context, username string) (res bool) {
-
-	fieldsToMatch := []bson.M{}
-
-	if username != "" {
-		regexFilter := bson.Regex{Pattern: fmt.Sprintf(`^%s$`, regexp.QuoteMeta(username)), Options: "i"}
-		fieldsToMatch = append(fieldsToMatch, bson.M{"username": bson.M{"$regex": regexFilter}})
-	}
-
-	if len(fieldsToMatch) == 0 {
-		return false
-	}
-	userMessage := fmt.Sprintf("user found: query: (Name ~= %v)", username)
-	return c.findDirtyUser(ctx, bson.M{"$or": fieldsToMatch}, userMessage)
-}
-
 func (c *Client) FindUsers(ctx context.Context, user *User) (results []*User, err error) {
 
 	//Start the search by userId
@@ -189,28 +173,6 @@ func (c *Client) FindUsers(ctx context.Context, user *User) (results []*User, er
 	}
 
 	return c.findUsers(ctx, bson.M{"$or": fieldsToMatch}, fmt.Sprintf("no users found: query: (Username = %v)", user.Username))
-}
-
-func (c *Client) FindUsersByRole(ctx context.Context, role string) (results []*User, err error) {
-	noUserMessage := fmt.Sprintf("no users found: query: role: %v", role)
-	return c.findUsers(ctx, bson.M{"roles": role}, noUserMessage)
-}
-
-func (c *Client) FindUsersByEmailVerified(ctx context.Context, emailVerified bool) ([]*User, error) {
-	noUserMessage := fmt.Sprintf("no users found: query: emailVerified: %v", emailVerified)
-	return c.findUsers(ctx, bson.M{"authenticated": emailVerified}, noUserMessage)
-}
-
-func (c *Client) FindUsersWithIds(ctx context.Context, ids []string) (results []*User, err error) {
-	noUserMessage := fmt.Sprintf("no users found: query: id: %v", ids)
-	return c.findUsers(ctx, bson.M{"userid": bson.M{"$in": ids}}, noUserMessage)
-}
-
-func (c *Client) RemoveUser(ctx context.Context, user *User) (err error) {
-	if _, err := mgoUsersCollection(c).DeleteOne(ctx, bson.M{"userid": user.Id}); err != nil {
-		return err
-	}
-	return nil
 }
 
 func (c *Client) AddToken(ctx context.Context, st *token.SessionToken) error {

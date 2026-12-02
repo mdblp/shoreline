@@ -2,6 +2,10 @@
 
 Shoreline is the module that manages user accounts and authentication.
 
+## 3.0.0 - 2026-12-02
+### Changed
+- YLP-3573 Remove user routes, just keep login/logout routes
+
 ## 2.6.0 - 2026-10-26
 ### Changed
 - YLP-4163 Migrate mongo client v1 to v2 (mongo-driver v2.9.2, go-db v3)

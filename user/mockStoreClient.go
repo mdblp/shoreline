@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 
-	"github.com/mdblp/shoreline/token"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+
+	"github.com/mdblp/shoreline/token"
 )
 
 type MockStoreClient struct {
@@ -50,24 +51,19 @@ func (d MockStoreClient) ExistDirtyUser(ctx context.Context, username string) (r
 	return false
 }
 
-func (d MockStoreClient) FindUsers(ctx context.Context, user *User) (found []*User, err error) {
+func (d MockStoreClient) FindUsers(_ context.Context, user *User) (found []*User, err error) {
 	//`find` a pretend one we just made
 
 	if d.doBad {
 		return found, errors.New("FindUsers failure")
 	}
 
-	password := "123youknoWm3"
-
 	if d.returnDifferent {
 		return []*User{}, nil
 	}
 
 	if user.Username != "" {
-		found, err := NewUser(&NewUserDetails{Username: &user.Username, Password: &password, Emails: []string{}}, d.salt)
-		if err != nil {
-			return []*User{}, err
-		}
+		found := &User{Username: user.Username, Emails: []string{}}
 		found.EmailVerified = true
 
 		return []*User{found}, nil
@@ -122,22 +118,15 @@ func (d MockStoreClient) FindUser(ctx context.Context, user *User) (found *User,
 	//`find` a pretend one we just made
 
 	username := "a@b.co"
-	password := "123youknoWm3"
 
 	if d.returnDifferent {
-		other, err := NewUser(&NewUserDetails{Username: &username, Password: &password, Emails: []string{}}, d.salt)
-		if err != nil {
-			return nil, err
-		}
+		other := &User{Username: username, Emails: []string{}}
 		other.EmailVerified = true
 		return other, nil
 	}
 
 	if user.Username != "" {
-		found, err := NewUser(&NewUserDetails{Username: &user.Username, Password: &password, Emails: []string{}}, d.salt)
-		if err != nil {
-			return nil, err
-		}
+		found := &User{Username: user.Username, Emails: []string{}}
 		found.EmailVerified = true
 		return found, nil
 	}

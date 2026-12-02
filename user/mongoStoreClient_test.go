@@ -44,9 +44,8 @@ func TestMongoStoreUserOperations(t *testing.T) {
 	var (
 		usernameOriginal     = "Test@foo.bar"
 		usernameOther        = "other@foo.bar"
-		password             = "myT35ter"
-		original_user_detail = &NewUserDetails{Username: &usernameOriginal, Emails: []string{usernameOriginal}, Password: &password, Roles: []string{"caregiver"}}
-		other_user_detail    = &NewUserDetails{Username: &usernameOther, Emails: original_user_detail.Emails, Password: &password}
+		original_user_detail = &User{Username: usernameOriginal, Emails: []string{usernameOriginal}, Roles: []string{"caregiver"}}
+		other_user_detail    = &User{Username: usernameOther, Emails: original_user_detail.Emails}
 		user                 = &User{Id: "someId1234", Username: usernameOriginal, Emails: []string{usernameOriginal}, Roles: []string{"caregiver"}}
 	)
 
@@ -74,7 +73,7 @@ func TestMongoStoreUserOperations(t *testing.T) {
 	if found, err := mc.FindUsers(ctx, toFindByOriginalName); err != nil {
 		t.Fatalf("we could not find the the user by name: err[%v]", err)
 	} else {
-		if len(found) > 0 && found[0].Username != toFindByOriginalName.Username && found[0].Username != *original_user_detail.Username {
+		if len(found) > 0 && found[0].Username != toFindByOriginalName.Username && found[0].Username != original_user_detail.Username {
 			t.Fatalf("the user we found doesn't match what we asked for %v", found)
 		}
 	}
@@ -167,12 +166,7 @@ func TestMongoStoreUserOperations(t *testing.T) {
 	}
 
 	//Find many By Email - user and userTwo have the same emails addresses
-	userTwo, err := NewUser(other_user_detail, tests_fake_salt)
-	if err != nil {
-		t.Fatalf("we could not create the user %v", err)
-	}
-
-	if err := mc.UpsertUser(ctx, userTwo); err != nil {
+	if err := mc.UpsertUser(ctx, other_user_detail); err != nil {
 		t.Fatalf("we could not upsert the user %v", err)
 	}
 
@@ -185,93 +179,6 @@ func TestMongoStoreUserOperations(t *testing.T) {
 		t.Fatalf("there should be 2 match's be we found %v", len(found))
 	}
 
-}
-
-func TestMongoStore_FindUsersByRole(t *testing.T) {
-
-	var (
-		tests_fake_salt = "some fake salt for the tests"
-		user_one_name   = "test@foo.bar"
-		user_two_name   = "test_two@foo.bar"
-		user_pw         = "my0th3rT35t"
-		user_one_detail = &NewUserDetails{Username: &user_one_name, Emails: []string{user_one_name}, Password: &user_pw, Roles: []string{"hcp"}}
-		user_two_detail = &NewUserDetails{Username: &user_two_name, Emails: []string{user_two_name}, Password: &user_pw}
-	)
-	ctx := context.Background()
-	mc, err := mgoTestSetup()
-	if err != nil {
-		t.Fatalf("we initialise the test store %s", err.Error())
-	}
-
-	/*
-	 * THE TESTS
-	 */
-	user_one_detail.Roles = []string{"hcp"}
-	userOne, _ := NewUser(user_one_detail, tests_fake_salt)
-
-	userTwo, _ := NewUser(user_two_detail, tests_fake_salt)
-
-	if err := mc.UpsertUser(ctx, userOne); err != nil {
-		t.Fatalf("we could not create the user %v", err)
-	}
-	if err := mc.UpsertUser(ctx, userTwo); err != nil {
-		t.Fatalf("we could not create the user %v", err)
-	}
-
-	if found, err := mc.FindUsersByRole(ctx, "hcp"); err != nil {
-		t.Fatalf("error finding users by role %s", err.Error())
-	} else if len(found) != 1 || found[0].Roles[0] != "hcp" {
-		t.Fatalf("should only find hcp users but found %v", found)
-	}
-
-}
-
-func TestMongoStore_FindUsersById(t *testing.T) {
-
-	var (
-		tests_fake_salt = "some fake salt for the tests"
-		user_one_name   = "test@foo.bar"
-		user_two_name   = "test_two@foo.bar"
-		user_pw         = "my0th3rT35t"
-		user_one_detail = &NewUserDetails{Username: &user_one_name, Emails: []string{user_one_name}, Password: &user_pw, Roles: []string{"patient"}}
-		user_two_detail = &NewUserDetails{Username: &user_two_name, Emails: []string{user_two_name}, Password: &user_pw}
-	)
-	ctx := context.Background()
-	mc, err := mgoTestSetup()
-	if err != nil {
-		t.Fatalf("we could not initialise the test store %s", err.Error())
-	}
-
-	/*
-	 * THE TESTS
-	 */
-	userOne, _ := NewUser(user_one_detail, tests_fake_salt)
-	userTwo, _ := NewUser(user_two_detail, tests_fake_salt)
-
-	if err := mc.UpsertUser(ctx, userOne); err != nil {
-		t.Fatalf("we could not create the user %v", err)
-	}
-	if err := mc.UpsertUser(ctx, userTwo); err != nil {
-		t.Fatalf("we could not create the user %v", err)
-	}
-
-	if found, err := mc.FindUsersWithIds(ctx, []string{userOne.Id}); err != nil {
-		t.Fatalf("error finding users by role %s", err.Error())
-	} else if len(found) != 1 || found[0].Id != userOne.Id {
-		t.Fatalf("should only find user ID %s but found %v", userOne.Id, found)
-	}
-
-	if found, err := mc.FindUsersWithIds(ctx, []string{userTwo.Id}); err != nil {
-		t.Fatalf("error finding users by role %s", err.Error())
-	} else if len(found) != 1 || found[0].Id != userTwo.Id {
-		t.Fatalf("should only find user ID %s but found %v", userTwo.Id, found)
-	}
-
-	if found, err := mc.FindUsersWithIds(ctx, []string{userOne.Id, userTwo.Id}); err != nil {
-		t.Fatalf("error finding users by role %s", err.Error())
-	} else if len(found) != 2 || found[0].Id != userOne.Id || found[1].Id != userTwo.Id {
-		t.Fatalf("should only find user ID %s but found %v", userTwo.Id, found)
-	}
 }
 
 func TestMongoStoreTokenOperations(t *testing.T) {
@@ -316,36 +223,6 @@ func TestMongoStoreTokenOperations(t *testing.T) {
 		if token != nil {
 			t.Fatalf("the token has been removed so we shouldn't find it %v", token)
 		}
-	}
-
-}
-
-func TestMongoStore_ExistDirty(t *testing.T) {
-
-	var (
-		dirty_exist     = "dirty.exist@foo.bar10"
-		dirty_not_exist = "dirty.not.exist@foo.bar10"
-	)
-	ctx := context.Background()
-	mc, err := mgoTestSetup()
-	if err != nil {
-		t.Fatalf("we initialise the test store %s", err.Error())
-	}
-
-	/*
-	 * THE Setup
-	 */
-
-	if err := mc.UpsertDirty(ctx, dirty_exist); err != nil {
-		t.Fatalf("we could not create the dirty account %v, [%v]", dirty_exist, err)
-	}
-
-	if found := mc.ExistDirtyUser(ctx, dirty_exist); !found {
-		t.Fatalf("error finding the dirty account %v", dirty_exist)
-	}
-
-	if found := mc.ExistDirtyUser(ctx, dirty_not_exist); found {
-		t.Fatalf("dirty account %v should not be found", dirty_not_exist)
 	}
 
 }
