@@ -168,8 +168,8 @@ github.com/mattn/go-isatty v0.0.3/go.mod h1:M+lRXTBqGeGNdLjl/ufCoiOlB5xdOkqRJdNx
 github.com/mattn/go-isatty v0.0.4/go.mod h1:M+lRXTBqGeGNdLjl/ufCoiOlB5xdOkqRJdNxMWT7Zi4=
 github.com/mattn/go-runewidth v0.0.2/go.mod h1:LwmH8dsx7+W8Uxz3IHJYH5QSwggIsqBzpuz5H//U1FU=
 github.com/matttproud/golang_protobuf_extensions v1.0.1/go.mod h1:D8He9yQNgCq6Z5Ld7szi9bcBfOoFv/3dc6xSMkL2PC0=
-github.com/mdblp/go-common/v2 v2.2.1-0.20261202160053-486f684efc16 h1:6ov7DnfE0rQeok6ToGtWmpYGY2nc+l5DkktyIAe5cMo=
-github.com/mdblp/go-common/v2 v2.2.1-0.20261202160053-486f684efc16/go.mod h1:Qq+fcO9UEfo8eAof541PxHu18YF4MG4rPwDuylXGuaw=
+github.com/mdblp/go-common/v2 v2.3.0 h1:usfR6ju+PDTtBMSDgWi5Ptk0vYlCiWDK3oHZ7iKEttM=
+github.com/mdblp/go-common/v2 v2.3.0/go.mod h1:Qq+fcO9UEfo8eAof541PxHu18YF4MG4rPwDuylXGuaw=
 github.com/mdblp/go-db/v3 v3.0.0 h1:5e/suWgY1EMhsMNQW6HXKtfsfqsrgcfOoZuIXPPlIMA=
 github.com/mdblp/go-db/v3 v3.0.0/go.mod h1:4o6zwfjsefH4fh1lS0NBmjcezItQLQCtHSABUZYxDXw=
 github.com/microcosm-cc/bluemonday v1.0.27 h1:MpEUotklkwCSLeH+Qdx1VJgNqLlpY2KXwXFM08ygZfk=

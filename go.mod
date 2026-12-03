@@ -6,7 +6,7 @@ require (
 	github.com/golang-jwt/jwt/v4 v4.5.2
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/mux v1.8.1
-	github.com/mdblp/go-common/v2 v2.2.1-0.20261202160053-486f684efc16
+	github.com/mdblp/go-common/v2 v2.3.0
 	github.com/mdblp/go-db/v3 v3.0.0
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/pkg/errors v0.9.1
