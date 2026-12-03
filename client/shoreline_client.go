@@ -32,11 +32,12 @@ type (
 		httpClient  *http.Client // store a reference to the http client so we can reuse it
 		config      *Config      // Configuration for the client
 		mut         sync.Mutex
-		serverToken string // stores the most recently received server token
+		serverToken string // stores the most recently received server token, guarded by mut
+		closed      bool   // set by Close, guarded by mut
 
 		ctx    context.Context    // cancelled by Close: stops the token loop and aborts in-flight requests
 		cancel context.CancelFunc // cancels ctx
-		wg     sync.WaitGroup     // tracks the token loop goroutine
+		wg     sync.WaitGroup     // tracks Start, from its initial login to the end of the token loop
 	}
 
 	Builder struct {
@@ -179,7 +180,8 @@ func (client *Client) getHost() (*url.URL, error) {
 }
 
 // Start starts the client and makes it ready for us.  This must be done before using any of the functionality
-// that requires a server token
+// that requires a server token.
+// It returns an error if the client has already been closed.
 func (client *Client) Start() error {
 	if client.config.Name == "" {
 		panic("shorelineClient requires a name to be set")
@@ -187,12 +189,21 @@ func (client *Client) Start() error {
 	if client.config.Secret == "" {
 		panic("shorelineClient requires a secret to be set")
 	}
+	// Register with the lifecycle before the initial login, under the same lock Close uses to set closed,
+	// so that Close either waits for the whole startup or Start sees the client is closed.
+	client.mut.Lock()
+	if client.closed {
+		client.mut.Unlock()
+		return blperr.New(serverAuthErrorKind, "shoreline client is closed")
+	}
+	client.wg.Add(1)
+	client.mut.Unlock()
+
 	hasToken := true
 	if err := client.serverLogin(); err != nil {
 		log.Printf("Error on initial server token acquisition, [%v]", err)
 		hasToken = false
 	}
-	client.wg.Add(1)
 	go client.tokenLoop(hasToken)
 	return nil
 }
@@ -236,7 +247,11 @@ func (client *Client) tokenLoop(hasToken bool) {
 
 // Close stops the token loop, aborts any in-flight token request and clears the token.
 // It can be called several times, and without a previous call to Start.
+// If Start is in progress, Close waits for it to finish.
 func (client *Client) Close() {
+	client.mut.Lock()
+	client.closed = true
+	client.mut.Unlock()
 	client.cancel()
 	client.wg.Wait()
 	client.mut.Lock()
@@ -288,6 +303,10 @@ func (client *Client) serverLogin() error {
 
 	client.mut.Lock()
 	defer client.mut.Unlock()
+	if client.ctx.Err() != nil {
+		// Close was called while the request was in flight: do not bring back a token it cleared
+		return blperr.New(serverAuthErrorKind, "shoreline client is closed")
+	}
 	client.serverToken = token
 
 	return nil
