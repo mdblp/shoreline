@@ -24,7 +24,7 @@ fi
 VERSION_SHORT_COMMIT=$(git rev-parse --short HEAD)
 VERSION_FULL_COMMIT=$(git rev-parse HEAD)
 
-GO_COMMON_PATH="github.com/mdblp/go-common"
+GO_COMMON_PATH="github.com/mdblp/go-common/v2"
 
 echo "go vet check"
 go vet ./...
