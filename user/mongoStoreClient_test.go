@@ -49,8 +49,6 @@ func TestMongoStoreUserOperations(t *testing.T) {
 		user                 = &User{Id: "someId1234", Username: usernameOriginal, Emails: []string{usernameOriginal}, Roles: []string{"caregiver"}}
 	)
 
-	const tests_fake_salt = "some fake salt for the tests"
-
 	mc, err := mgoTestSetup()
 	if err != nil {
 		t.Fatalf("we initialise the test store %s", err.Error())

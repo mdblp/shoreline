@@ -94,33 +94,6 @@ func (c *Client) FindUser(ctx context.Context, user *User) (result *User, err er
 	return result, nil
 }
 
-func (c *Client) findDirtyUser(ctx context.Context, filter interface{}, resultMessage string) (found bool) {
-	var results []*User
-	log := logging.FromContext(ctx)
-	cursor, err := mgoDirtyCollection(c).Find(ctx, filter)
-	if err != nil {
-		return false
-	}
-	defer cursor.Close(ctx)
-	if err = cursor.All(ctx, &results); err != nil {
-		log.Info(resultMessage)
-		return true
-	}
-	if results == nil {
-		log.Infof("no %v", resultMessage)
-		return false
-	}
-	return true
-}
-
-func (c *Client) UpsertDirty(ctx context.Context, username string) error {
-	options := options.UpdateOne().SetUpsert(true)
-	update := bson.M{"$set": bson.M{"username": username}}
-	// if the user already exists we update otherwise we add
-	_, err := mgoDirtyCollection(c).UpdateOne(ctx, bson.M{"username": username}, update, options)
-	return err
-}
-
 func (c *Client) findUsers(ctx context.Context, filter interface{}, noResultMessage string) (results []*User, err error) {
 	log := logging.FromContext(ctx)
 	cursor, err := mgoUsersCollection(c).Find(ctx, filter)
