@@ -40,15 +40,11 @@ type (
 
 const (
 	TOKEN_DURATION_KEY = "tokenduration"
-	TP_SESSION_TOKEN   = "x-tidepool-session-token"
-	// TP_TRACE_SESSION Session trace: uuid v4
-	TP_TRACE_SESSION = "x-tidepool-trace-session"
 )
 
 var (
-	SessionToken_error_no_userid        = errors.New("SessionToken: userId not set")
-	SessionToken_invalid                = errors.New("SessionToken: is invalid")
-	SessionToken_error_duration_not_set = errors.New("SessionToken: duration not set")
+	SessionToken_error_no_userid = errors.New("SessionToken: userId not set")
+	SessionToken_invalid         = errors.New("SessionToken: is invalid")
 )
 
 func UnpackSessionTokenAndVerify(id string, secret string) (*TokenData, error) {

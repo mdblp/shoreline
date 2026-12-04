@@ -1,1 +1,0 @@
-export ARTIFACT_GO_VERSION='1.15.x'

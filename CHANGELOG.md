@@ -2,6 +2,11 @@
 
 Shoreline is the module that manages user accounts and authentication.
 
+
+## 3.0.0 - 2026-12-02
+### Changed
+- YLP-3573 Remove user routes, just keep login/logout routes
+
 ## 2.7.0 - 2026-11-20
 ### Changed
 - YLP-4218 multi-roles: force patient role in tokens

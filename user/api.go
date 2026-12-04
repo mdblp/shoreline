@@ -11,12 +11,10 @@ import (
 	"net/http"
 	"os"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/gorilla/mux"
 	"github.com/microcosm-cc/bluemonday"
 	log "github.com/sirupsen/logrus"
@@ -24,7 +22,6 @@ import (
 	"github.com/mdblp/go-common/v2/clients/status"
 
 	"github.com/mdblp/shoreline/auth0"
-	"github.com/mdblp/shoreline/schema"
 	"github.com/mdblp/shoreline/token"
 	"github.com/mdblp/shoreline/user/middlewares"
 
@@ -53,7 +50,6 @@ var (
 		Namespace: "dblp",
 	})
 	bmPolicy = bluemonday.StrictPolicy()
-	state    = func() string { return uuid.New().String() }
 )
 
 type (
@@ -113,45 +109,41 @@ const (
 	//api logging prefix
 	USER_API_PREFIX = "api/user "
 
-	TP_SERVER_NAME    = "x-tidepool-server-name"
-	TP_SERVER_SECRET  = "x-tidepool-server-secret"
-	TP_SESSION_TOKEN  = "x-tidepool-session-token"
-	EXT_SESSION_TOKEN = "x-external-session-token"
+	TP_SERVER_NAME   = "x-tidepool-server-name"
+	TP_SERVER_SECRET = "x-tidepool-server-secret"
+	TP_SESSION_TOKEN = "x-tidepool-session-token"
 	// TP_TRACE_SESSION Session trace: uuid v4
 	TP_TRACE_SESSION      = "x-tidepool-trace-session"
 	HEADER_REQUEST_SOURCE = "x-backloops-source"
 
-	STATUS_NO_USR_DETAILS                 = "No user details were given"
-	STATUS_INVALID_USER_DETAILS           = "Invalid user details were given"
-	STATUS_USER_NOT_FOUND                 = "User not found"
-	STATUS_ERR_FINDING_USR                = "Error finding user"
-	STATUS_ERR_CREATING_USR               = "Error creating the user"
-	STATUS_ERR_UPDATING_USR               = "Error updating user"
-	STATUS_USR_ALREADY_EXISTS             = "User already exists"
-	STATUS_ID_ALREADY_USED                = "OIDC Id is already assigned to another user"
-	STATUS_ERR_GENERATING_TOKEN           = "Error generating the token"
-	STATUS_ERR_UPDATING_TOKEN             = "Error updating token"
-	STATUS_MISSING_USR_DETAILS            = "Not all required details were given"
-	STATUS_ERROR_UPDATING_PW              = "Error updating password"
-	STATUS_MISSING_ID_PW                  = "Missing id and/or password"
-	STATUS_NO_MATCH                       = "No user matched the given details"
-	STATUS_NOT_VERIFIED                   = "The user hasn't verified this account yet"
-	STATUS_NO_TOKEN_MATCH                 = "No token matched the given details"
-	STATUS_PW_WRONG                       = "Wrong password"
-	STATUS_ERR_SENDING_EMAIL              = "Error sending email"
-	STATUS_NO_TOKEN                       = "No x-tidepool-session-token was found"
-	STATUS_SERVER_TOKEN_REQUIRED          = "A server token is required"
-	STATUS_AUTH_HEADER_REQUIRED           = "Authorization header is required"
-	STATUS_AUTH_HEADER_INVLAID            = "Authorization header is invalid"
-	STATUS_GETSTATUS_ERR                  = "Error checking service status"
-	STATUS_UNAUTHORIZED                   = "Not authorized for requested operation"
-	STATUS_NO_QUERY                       = "A query must be specified"
-	STATUS_PARAMETER_UNKNOWN              = "Unknown query parameter"
-	STATUS_ONE_QUERY_PARAM                = "Only one query parameter is allowed"
-	STATUS_INVALID_ROLE                   = "The role specified is invalid"
-	STATUS_INVALID_EMAIL_VERIF_BOOL_PARAM = "The emailVerified query parameter must be a boolean"
-	STATUS_OK                             = "OK"
-	STATUS_NO_EXPECTED_PWD                = "No expected password is found"
+	STATUS_NO_USR_DETAILS        = "No user details were given"
+	STATUS_INVALID_USER_DETAILS  = "Invalid user details were given"
+	STATUS_USER_NOT_FOUND        = "User not found"
+	STATUS_ERR_FINDING_USR       = "Error finding user"
+	STATUS_ERR_CREATING_USR      = "Error creating the user"
+	STATUS_ERR_UPDATING_USR      = "Error updating user"
+	STATUS_USR_ALREADY_EXISTS    = "User already exists"
+	STATUS_ERR_GENERATING_TOKEN  = "Error generating the token"
+	STATUS_ERR_UPDATING_TOKEN    = "Error updating token"
+	STATUS_MISSING_USR_DETAILS   = "Not all required details were given"
+	STATUS_ERROR_UPDATING_PW     = "Error updating password"
+	STATUS_MISSING_ID_PW         = "Missing id and/or password"
+	STATUS_NO_MATCH              = "No user matched the given details"
+	STATUS_NOT_VERIFIED          = "The user hasn't verified this account yet"
+	STATUS_NO_TOKEN_MATCH        = "No token matched the given details"
+	STATUS_PW_WRONG              = "Wrong password"
+	STATUS_ERR_SENDING_EMAIL     = "Error sending email"
+	STATUS_NO_TOKEN              = "No x-tidepool-session-token was found"
+	STATUS_SERVER_TOKEN_REQUIRED = "A server token is required"
+	STATUS_AUTH_HEADER_REQUIRED  = "Authorization header is required"
+	STATUS_AUTH_HEADER_INVLAID   = "Authorization header is invalid"
+	STATUS_GETSTATUS_ERR         = "Error checking service status"
+	STATUS_UNAUTHORIZED          = "Not authorized for requested operation"
+	STATUS_NO_QUERY              = "A query must be specified"
+	STATUS_PARAMETER_UNKNOWN     = "Unknown query parameter"
+	STATUS_ONE_QUERY_PARAM       = "Only one query parameter is allowed"
+	STATUS_INVALID_ROLE          = "The role specified is invalid"
+	STATUS_NO_EXPECTED_PWD       = "No expected password is found"
 )
 
 // NewConfigFromEnv create the configuration from environnement variables
@@ -295,16 +287,6 @@ func (a *Api) SetHandlers(prefix string, rtr *mux.Router) {
 	rtr.Handle("/metrics", promhttp.Handler())
 	rtr.HandleFunc("/status", a.GetStatus).Methods("GET")
 
-	//User management methods
-	rtr.HandleFunc("/users", a.GetUsers).Methods("GET")
-
-	rtr.Handle("/user", varsHandler(a.GetUserInfo)).Methods("GET")
-	rtr.Handle("/user/{userid}", varsHandler(a.GetUserInfo)).Methods("GET")
-	rtr.HandleFunc("/user", a.CreateUser).Methods("POST")
-	rtr.Handle("/user", varsHandler(a.UpdateUser)).Methods("PUT")
-	rtr.Handle("/user/{userid}", varsHandler(a.UpdateUser)).Methods("PUT")
-	rtr.Handle("/user/{userid}", varsHandler(a.DeleteUser)).Methods("DELETE")
-
 	//Login and token management methods
 	rtr.HandleFunc("/login", a.Login).Methods("POST")
 	rtr.HandleFunc("/logout", a.Logout).Methods("POST")
@@ -344,419 +326,6 @@ func (a *Api) GetStatus(res http.ResponseWriter, req *http.Request) {
 		res.WriteHeader(s.Status.Code)
 		res.Write(jsonDetails)
 	}
-}
-
-// @Summary Get users
-// @Description Get users
-// @ID shoreline-user-api-getusers
-// @Accept  json
-// @Produce  json
-// @Param role query string false "Role. Exactly one query parameter is required in role, id, emailVerified" Enums(clinic)
-// @Param id query string false "List of UserId separated by ,. Exactly one query parameter is required in role, id, emailVerified"
-// @Param emailVerified query boolean false "Filter users on emailVerified. Exactly one query parameter is required in role, id, emailVerified"
-// @Security TidepoolAuth
-// @Success 200 {array} user.User
-// @Failure 500 {object} status.Status "message returned:\"Error finding user\" "
-// @Failure 400 {object} status.Status "message returned:\"The role specified is invalid\" or \"A query must be specified\" or \"Only one query parameter is allowed\" or \"Unknown query parameter\""
-// @Failure 401 {object} status.Status "message returned:\"Not authorized for requested operation\" "
-// @Router /users [get]
-func (a *Api) GetUsers(res http.ResponseWriter, req *http.Request) {
-	log := middlewares.GetLogReq(req)
-	log.Debug("processing a get users request")
-
-	sessionToken := sanitizeSessionToken(req)
-	if tokenData, err := a.authenticateSessionToken(req.Context(), sessionToken); err != nil {
-		a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log, err)
-
-	} else if !tokenData.IsServer {
-		a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log)
-
-	} else if len(req.URL.Query()) == 0 {
-		a.sendError(res, http.StatusBadRequest, STATUS_NO_QUERY, log)
-
-		// we do not authorize more than one query param
-	} else if len(req.URL.Query()) > 1 {
-		a.sendError(res, http.StatusBadRequest, STATUS_ONE_QUERY_PARAM, log)
-
-	} else if role := sanitizeRequestParam(req, "role"); role != "" && !IsValidRole(role) {
-		a.sendError(res, http.StatusBadRequest, STATUS_INVALID_ROLE, log)
-
-	} else if emailVerified := sanitizeRequestParam(req, "emailVerified"); emailVerified != "" && !IsValidBoolean(emailVerified) {
-		a.sendError(res, http.StatusBadRequest, STATUS_INVALID_EMAIL_VERIF_BOOL_PARAM, log)
-
-	} else {
-		userIds := strings.Split(sanitizeRequestParam(req, "id"), ",")
-		var users []*User
-		switch {
-		case emailVerified != "":
-			emailVerif, _ := strconv.ParseBool(emailVerified)
-			if users, err = a.Store.FindUsersByEmailVerified(req.Context(), emailVerif); err != nil {
-				a.sendError(res, http.StatusInternalServerError, STATUS_ERR_FINDING_USR, log, err.Error())
-			}
-		case role != "":
-			if users, err = a.Store.FindUsersByRole(req.Context(), role); err != nil {
-				a.sendError(res, http.StatusInternalServerError, STATUS_ERR_FINDING_USR, log, err.Error())
-			}
-		case len(userIds[0]) > 0:
-			if users, err = a.Store.FindUsersWithIds(req.Context(), userIds); err != nil {
-				a.sendError(res, http.StatusInternalServerError, STATUS_ERR_FINDING_USR, log, err.Error())
-			}
-		default:
-			a.sendError(res, http.StatusBadRequest, STATUS_PARAMETER_UNKNOWN, log)
-		}
-		// TODO: Verify no return in case of error here ?
-		a.logAudit(req, tokenData, "get users request succedeed")
-		log.Info("get users request succedeed")
-		a.sendUsers(res, users, tokenData.IsServer)
-	}
-}
-
-// @Summary Create user
-// @Description Create user
-// @ID shoreline-user-api-createuser
-// @Accept  json
-// @Produce  json
-// @Param user body user.NewUserDetails true "user details"
-// @Success 201 {object} user.User
-// @Header 201 {string} x-tidepool-session-token "authentication token"
-// @Failure 500 {object} status.Status "message returned:\"Error creating the user\" or \"Error generating the token\" "
-// @Failure 400 {object} status.Status "message returned:\"Invalid user details were given\" "
-// @Router /user [post]
-func (a *Api) CreateUser(res http.ResponseWriter, req *http.Request) {
-	// Random sleep to avoid guessing accounts user.
-	time.Sleep(time.Millisecond * time.Duration(rand.Int63n(300)))
-	log := middlewares.GetLogReq(req)
-	log.Debug("processing a creation request")
-
-	if newUserDetails, err := ParseNewUserDetails(req.Body); err != nil {
-		a.sendError(res, http.StatusBadRequest, STATUS_INVALID_USER_DETAILS, log, err)
-	} else if err := newUserDetails.Validate(); err != nil { // TODO: Fix this duplicate work!
-		// fallback before returning an error
-		status := http.StatusBadRequest
-		if err == ErrUserUsernameInvalid {
-			if exist := a.Store.ExistDirtyUser(req.Context(), *newUserDetails.Username); exist {
-				log.Debugf("username dirty: %s", *newUserDetails.Username)
-				status = http.StatusConflict
-			} else {
-				log.Warnf("invalid username not managed: %s", *newUserDetails.Username)
-			}
-		}
-		a.sendError(res, status, STATUS_INVALID_USER_DETAILS, log, err)
-	} else if newUser, err := NewUser(newUserDetails, a.ApiConfig.Salt); err != nil {
-		a.sendError(res, http.StatusInternalServerError, STATUS_ERR_CREATING_USR, log, err)
-	} else if existingUser, err := a.Store.FindUsers(req.Context(), newUser); err != nil {
-		a.sendError(res, http.StatusInternalServerError, STATUS_ERR_CREATING_USR, log, err)
-
-	} else if len(existingUser) != 0 {
-		a.sendError(res, http.StatusConflict, STATUS_ERR_CREATING_USR, log, fmt.Sprintf("User '%s' already exists", *newUserDetails.Username))
-
-	} else if err := a.Store.UpsertUser(req.Context(), newUser); err != nil {
-		a.sendError(res, http.StatusInternalServerError, STATUS_ERR_CREATING_USR, log, err)
-
-	} else {
-		tokenData := token.TokenData{DurationSecs: extractTokenDuration(req), UserId: newUser.Id, IsServer: false, Role: "unverified"}
-		tokenConfig := token.TokenConfig{DurationSecs: a.ApiConfig.UserTokenDurationSecs, Secret: a.ApiConfig.Secret}
-		if sessionToken, err := CreateSessionTokenAndSave(req.Context(), &tokenData, tokenConfig, a.Store); err != nil {
-			a.sendError(res, http.StatusInternalServerError, STATUS_ERR_GENERATING_TOKEN, log, err)
-		} else {
-			a.logAudit(req, &tokenData, "create user with isClinic{%t}", newUser.IsClinic())
-			res.Header().Set(TP_SESSION_TOKEN, sessionToken.ID)
-			a.sendUserWithStatus(res, newUser, http.StatusCreated, false)
-			log.Infof("creation request succedeed for username: %s", *newUserDetails.Username)
-		}
-	}
-}
-
-// @Summary Update user
-// @Description Update user
-// @ID shoreline-user-api-updateuser
-// @Accept  json
-// @Produce  json
-// @Param userid path int true "user id"
-// @Param user body user.UpdateUserDetails true "user update details"
-// @Security TidepoolAuth
-// @Success 200 {object} user.UpdateUserDetails
-// @Failure 304 {object} status.Status "message returned:\"Error updating user\" or \"Error finding user\" "
-// @Failure 500 {object} status.Status "message returned:\"Invalid user details were given\""
-// @Failure 409 {object} status.Status "message returned:\"User already exists\" "
-// @Failure 401 {object} status.Status "message returned:\"Not authorized for requested operation\" "
-// @Failure 400 {object} status.Status "message returned:\"Invalid user details were given\" "
-// @Router /user/{userid} [put]
-func (a *Api) UpdateUser(res http.ResponseWriter, req *http.Request, vars map[string]string) {
-	log := middlewares.GetLogReq(req)
-	log.Debug("processing a update user request")
-	sessionToken := sanitizeSessionToken(req)
-	var auth0User = &schema.UserUpdate{}
-	if tokenData, err := a.authenticateSessionToken(req.Context(), sessionToken); err != nil {
-		a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log, err)
-
-	} else if updateUserDetails, err := ParseUpdateUserDetails(req.Body); err != nil {
-		a.sendError(res, http.StatusBadRequest, STATUS_INVALID_USER_DETAILS, log, err)
-
-	} else if err := updateUserDetails.Validate(); err != nil {
-		a.sendError(res, http.StatusBadRequest, STATUS_INVALID_USER_DETAILS, log, err)
-
-	} else if updateUserDetails.nFields < 1 {
-		a.sendError(res, http.StatusNotModified, STATUS_INVALID_USER_DETAILS, log, "Empty payload")
-
-	} else if originalUser, err := a.Store.FindUser(req.Context(), &User{Id: firstStringNotEmpty(vars["userid"], tokenData.UserId)}); err != nil {
-		a.sendError(res, http.StatusInternalServerError, STATUS_ERR_FINDING_USR, log, err)
-
-	} else if originalUser == nil {
-		a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log, "User not found")
-
-	} else if !a.isAuthorized(tokenData, originalUser.Id) {
-		a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log, "User does not have permissions")
-
-	} else if updateUserDetails.EmailVerified != nil && !tokenData.IsServer {
-		a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log, "User does not have permissions")
-
-	} else {
-
-		// TODO: This all needs to be refactored so it can be more thoroughly tested
-
-		if updateUserDetails.Password != nil && !tokenData.IsServer && (originalUser.HasRole("hcp") || originalUser.HasRole("caregiver")) {
-			// Caregiver & hcp: Must provide their current password to change it
-			// Patient password change is done differently
-			// Server token: Can perform the change
-			if updateUserDetails.CurrentPassword == nil {
-				a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log, "Missing current password")
-				return
-			}
-			if !originalUser.PasswordsMatch(*updateUserDetails.CurrentPassword, a.ApiConfig.Salt) {
-				a.sendError(res, http.StatusUnauthorized, STATUS_PW_WRONG, log, "User does not have permissions", fmt.Errorf("User '%s' passwords do not match", originalUser.Username))
-				return
-			}
-		}
-
-		// Check role
-		if updateUserDetails.Roles != nil {
-			if len(updateUserDetails.Roles) != 1 {
-				a.sendError(res, http.StatusBadRequest, STATUS_INVALID_USER_DETAILS, log, errors.New("multiple roles were provided"))
-				return
-			}
-			if updateUserDetails.Roles[0] != originalUser.Roles[0] && (originalUser.Roles[0] == "patient" || originalUser.Roles[0] == "hcp") {
-				a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log, errors.New("patients or HCPs cannot change role"))
-				return
-			}
-			if updateUserDetails.Roles[0] != originalUser.Roles[0] && updateUserDetails.Roles[0] != "hcp" {
-				a.sendError(res, http.StatusForbidden, STATUS_UNAUTHORIZED, log, errors.New("caregivers cannot change role for something else than hcp"))
-				return
-			}
-		}
-
-		updatedUser := originalUser.DeepClone()
-		if updateUserDetails.Username != nil || updateUserDetails.Emails != nil {
-			dupCheck := &User{}
-			if updateUserDetails.Username != nil {
-				lowerCaseUser := strings.ToLower(*updateUserDetails.Username)
-				updatedUser.Username = lowerCaseUser
-				auth0User.Username = &lowerCaseUser
-				dupCheck.Username = lowerCaseUser
-			}
-			if updateUserDetails.Emails != nil {
-				updatedUser.Emails = updateUserDetails.Emails
-				auth0User.Emails = &updateUserDetails.Emails
-				dupCheck.Emails = updatedUser.Emails
-			}
-
-			if results, err := a.Store.FindUsers(req.Context(), dupCheck); err != nil {
-				a.sendError(res, http.StatusInternalServerError, STATUS_ERR_FINDING_USR, log, err)
-				return
-			} else if len(results) == 1 && results[0].Id != firstStringNotEmpty(vars["userid"], tokenData.UserId) {
-				//only throw an error if there is a user with a different id but with the same username/email
-				a.sendError(res, http.StatusConflict, STATUS_USR_ALREADY_EXISTS, log)
-				return
-			} else if len(results) > 1 {
-				a.sendError(res, http.StatusConflict, STATUS_USR_ALREADY_EXISTS, log)
-				return
-			}
-		}
-
-		if updateUserDetails.Password != nil {
-			if err := updatedUser.HashPassword(*updateUserDetails.Password, a.ApiConfig.Salt); err != nil {
-				a.sendError(res, http.StatusInternalServerError, STATUS_ERR_UPDATING_USR, log, err)
-				return
-			}
-			auth0User.Password = updateUserDetails.Password
-		}
-
-		if updateUserDetails.Roles != nil {
-			updatedUser.Roles = updateUserDetails.Roles
-		}
-
-		if updateUserDetails.TermsAccepted != nil {
-			updatedUser.TermsAccepted = *updateUserDetails.TermsAccepted
-		}
-
-		if updateUserDetails.EmailVerified != nil {
-			updatedUser.EmailVerified = *updateUserDetails.EmailVerified
-		}
-		// Start by updating username on Auth0
-		if a.auth0Client != nil {
-			if usr, err := a.auth0Client.GetUserById(updatedUser.Id); err != nil {
-				log.Errorf("Failed to get user %s/%s from Auth0. Error: %s", updatedUser.Username, updatedUser.Id, err)
-				a.sendError(res, http.StatusInternalServerError, STATUS_ERR_UPDATING_USR, log, err)
-				return
-			} else if usr != nil {
-				if usr.Username == updatedUser.Username {
-					// no need to update with the same value
-					auth0User.Username = nil
-				}
-				if err := a.auth0Client.UpdateUser(updatedUser.Id, auth0User); err != nil {
-					log.Errorf("Failed to update user %s/%s on Auth0. Error: %s", updatedUser.Username, updatedUser.Id, err)
-					a.sendError(res, http.StatusInternalServerError, STATUS_ERR_UPDATING_USR, log, err)
-					return
-				}
-			}
-		}
-		// And finally update the local db
-		if err := a.Store.UpsertUser(req.Context(), updatedUser); err != nil {
-			a.sendError(res, http.StatusInternalServerError, STATUS_ERR_UPDATING_USR, log, err)
-		} else {
-			a.logAudit(req, tokenData, "update request succeeded for username:%s, and is a clinician one{%t}", updatedUser.Username, updatedUser.IsClinic())
-			log.Infof("update request succedeed for username:%s, and is a clinician one{%t}", updatedUser.Username, updatedUser.IsClinic())
-			a.sendUser(res, updatedUser, tokenData.IsServer)
-		}
-	}
-}
-
-// @Summary Get user information
-// @Description Get user information
-// @ID shoreline-user-api-getuserinfo
-// @Accept  json
-// @Produce  json
-// @Param userid path int true "user id" optional
-// @Security TidepoolAuth
-// @Success 200 {object} user.User
-// @Failure 500 {object} status.Status "message returned:\"Error finding user\" "
-// @Failure 404 {object} status.Status "message returned:\"User not found\" "
-// @Failure 401 {object} status.Status "message returned:\"Not authorized for requested operation\" "
-// @Router /user/{userid} [get]
-func (a *Api) GetUserInfo(res http.ResponseWriter, req *http.Request, vars map[string]string) {
-	// retrieves logger from context
-	log := middlewares.GetLogReq(req)
-	log.Debug("processing a user info request")
-	sessionToken := sanitizeSessionToken(req)
-	if tokenData, err := a.authenticateSessionToken(req.Context(), sessionToken); err != nil {
-		a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log, err)
-	} else {
-		var user *User
-		if userID := vars["userid"]; userID != "" {
-			user = &User{Id: userID, Username: userID, Emails: []string{userID}}
-		} else {
-			user = &User{Id: tokenData.UserId}
-		}
-
-		if results, err := a.Store.FindUsers(req.Context(), user); err != nil {
-			a.sendError(res, http.StatusInternalServerError, STATUS_ERR_FINDING_USR, log, err)
-
-		} else if len(results) == 0 {
-			// check directly in Auth0 if the request is not comming from auth0
-			if a.auth0Client != nil && tokenData.UserId != "auth0" {
-				auth0Usr, err := a.auth0Client.GetUser(user.Username)
-				if err != nil {
-					a.logger.Error("Query to Auth0 failed: ", err)
-				} else if auth0Usr != nil {
-					foundUser := &User{Id: auth0Usr.UserID, Username: auth0Usr.Username, Roles: auth0Usr.Roles, Emails: auth0Usr.Emails}
-					if !a.isAuthorized(tokenData, foundUser.Id) {
-						a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log)
-						return
-					}
-					a.sendUser(res, foundUser, tokenData.IsServer)
-					return
-				}
-				if !a.isAuthorized(tokenData, user.Id) {
-					a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log)
-					return
-				}
-				auth0Usr, err = a.auth0Client.GetUserById(user.Id)
-				if err != nil {
-					a.logger.Error("Query to Auth0 failed: ", err)
-				} else if auth0Usr != nil {
-					foundUser := &User{Id: auth0Usr.UserID, Username: auth0Usr.Username, Roles: auth0Usr.Roles, Emails: auth0Usr.Emails}
-					a.sendUser(res, foundUser, tokenData.IsServer)
-					return
-				}
-			}
-			a.sendError(res, http.StatusNotFound, STATUS_USER_NOT_FOUND, log)
-
-		} else if len(results) != 1 {
-			a.sendError(res, http.StatusInternalServerError, STATUS_ERR_FINDING_USR, log, fmt.Sprintf("Found %d users matching %#v", len(results), user))
-
-		} else if result := results[0]; result == nil {
-			a.sendError(res, http.StatusInternalServerError, STATUS_ERR_FINDING_USR, log, "Found user is nil")
-
-		} else if !a.isAuthorized(tokenData, result.Id) {
-			a.sendError(res, http.StatusUnauthorized, STATUS_UNAUTHORIZED, log)
-
-		} else {
-			a.logAudit(req, tokenData, "get user info request succedeed for username:%s and is a clinician {%t}", result.Username, result.IsClinic())
-			a.sendUser(res, result, tokenData.IsServer)
-		}
-	}
-}
-
-// @Summary Delete user
-// @Description Delete user
-// @ID shoreline-user-api-deleteuser
-// @Accept  json
-// @Produce  json
-// @Param userid path int true "user id for server request, from token for personal request" optional
-// @Param password body string false "password mandatory for personal request"
-// @Security TidepoolAuth
-// @Success 202 "User deleted"
-// @Failure 500 {string} string ""
-// @Failure 403 {object} status.Status "message returned:\"Missing id and/or password\" "
-// @Failure 401 {string} string ""
-// @Router /user/{userid} [delete]
-func (a *Api) DeleteUser(res http.ResponseWriter, req *http.Request, vars map[string]string) {
-	log := middlewares.GetLogReq(req)
-	td, err := a.authenticateSessionToken(req.Context(), sanitizeSessionToken(req))
-
-	if err != nil {
-		log.Error(http.StatusUnauthorized, err.Error())
-		res.WriteHeader(http.StatusUnauthorized)
-		return
-	}
-	log.Debugf("processing a deletion request for userid: %s", td.UserId)
-
-	var id string
-	if td.IsServer {
-		id = vars["userid"]
-		log.Debugf("processing a deletion request for server")
-		log.Debug("operating as server")
-	} else {
-		id = td.UserId
-		log.Debugf("processing a deletion request for user id: %s", id)
-	}
-
-	pw := getGivenDetail(req)["password"]
-
-	if id != "" && (td.IsServer || pw != "") {
-
-		var err error
-		toDelete := &User{Id: id}
-
-		if err = toDelete.HashPassword(pw, a.ApiConfig.Salt); td.IsServer || err == nil {
-			if err = a.Store.RemoveUser(req.Context(), toDelete); err == nil {
-
-				a.logAudit(req, td, "deleted request succedeed")
-				//cleanup if any
-				if !td.IsServer {
-					a.Store.RemoveTokenByID(req.Context(), sanitizeSessionToken(req))
-				}
-				//all good
-				res.WriteHeader(http.StatusAccepted)
-				return
-			}
-		}
-		log.Error(http.StatusInternalServerError, err.Error())
-		res.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	log.Error(http.StatusForbidden, STATUS_MISSING_ID_PW)
-	sendModelAsResWithStatus(res, status.NewStatus(http.StatusForbidden, STATUS_MISSING_ID_PW), http.StatusForbidden)
 }
 
 // @Summary Login user
@@ -896,9 +465,6 @@ func (a *Api) ServerLogin(res http.ResponseWriter, req *http.Request) {
 	// What is the expected password for this specific requesting server?
 	expectedSecret = a.ApiConfig.ServerSecrets[server]
 
-	// Case specific to all Tidepool microservices that share the same secret
-	// This is done in order to maintain the current behaviour where Tidepool servers use the default password
-	// TODO: maintain a list of possible requesting micro-services?
 	if expectedSecret == "" {
 		expectedSecret = a.ApiConfig.ServerSecrets["default"]
 	}
@@ -976,7 +542,7 @@ func (a *Api) RefreshSession(res http.ResponseWriter, req *http.Request) {
 
 	// Set Role
 	var role string
-	if user.Roles != nil && len(user.Roles) > 0 {
+	if len(user.Roles) > 0 {
 		role = user.Roles[0]
 	}
 	log.Tracef("user role :%s", role)
@@ -1167,16 +733,6 @@ func (a *Api) authenticateSessionToken(ctx context.Context, sessionToken string)
 	} else {
 		return tokenData, nil
 	}
-}
-
-func (a *Api) isAuthorized(tokenData *token.TokenData, userID string) bool {
-	if tokenData.IsServer {
-		return true
-	}
-	if tokenData.UserId == userID {
-		return true
-	}
-	return false
 }
 
 // UpdateUserAfterFailedLogin update the user failed login infos in database

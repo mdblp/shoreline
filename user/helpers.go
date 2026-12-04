@@ -13,18 +13,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	log "github.com/sirupsen/logrus"
+
 	"github.com/mdblp/shoreline/token"
 	"github.com/mdblp/shoreline/user/middlewares"
-	log "github.com/sirupsen/logrus"
 )
 
 // Input Sanitizer
 func sanitize(el string) string {
 	return bmPolicy.Sanitize(el)
-}
-
-func sanitizeRequestParam(req *http.Request, paramName string) string {
-	return sanitize(req.URL.Query().Get(paramName))
 }
 
 func sanitizeRequestHeader(req *http.Request, headerName string) string {
@@ -70,17 +67,6 @@ func firstStringNotEmpty(strs ...string) string {
 	return ""
 }
 
-// Docode the http.Request parsing out the user details
-func getGivenDetail(req *http.Request) (d map[string]string) {
-	if req.ContentLength > 0 {
-		if err := json.NewDecoder(req.Body).Decode(&d); err != nil {
-			log.Error(USER_API_PREFIX, "error trying to decode user detail ", err)
-			return nil
-		}
-	}
-	return d
-}
-
 // fromISO8859 is a workaround to accept strings not encoded in UT8 and containing non ascii characters
 //
 // Javascript & Java by default try to encode their base64 string using
@@ -89,7 +75,7 @@ func getGivenDetail(req *http.Request) (d map[string]string) {
 //
 // Try to decode the bytes as if each byte is an Unicode code point.
 func fromISO8859(b []byte) string {
-	var u16s []rune = make([]rune, len(b))
+	var u16s = make([]rune, len(b))
 	for i, j := 0, len(b); i < j; i++ {
 		u16s[i] = rune(b[i])
 	}
@@ -170,14 +156,6 @@ func (a *Api) sendUser(res http.ResponseWriter, user *User, isServerRequest bool
 
 func (a *Api) sendUserWithStatus(res http.ResponseWriter, user *User, statusCode int, isServerRequest bool) {
 	sendModelAsResWithStatus(res, a.asSerializableUser(user, isServerRequest), statusCode)
-}
-
-func (a *Api) sendUsers(res http.ResponseWriter, users []*User, isServerRequest bool) {
-	serializables := make([]interface{}, len(users))
-	for index, user := range users {
-		serializables[index] = a.asSerializableUser(user, isServerRequest)
-	}
-	sendModelAsRes(res, serializables)
 }
 
 func (a *Api) asSerializableUser(user *User, isServerRequest bool) interface{} {

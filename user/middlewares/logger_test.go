@@ -1,6 +1,7 @@
 package middlewares
 
 import (
+	context0 "context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,7 +10,6 @@ import (
 	log "github.com/sirupsen/logrus"
 	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
-	"golang.org/x/net/context"
 
 	"github.com/mdblp/shoreline/common/logging"
 )
@@ -125,7 +125,7 @@ func Test_LoggingMiddleware_SetLoggerWith_TracingId_And_RequestId(t *testing.T) 
 }
 
 func Test_GetLogCtx_WithNoLogger(t *testing.T) {
-	ctx := context.Background()
+	ctx := context0.Background()
 	log := logging.FromContext(ctx)
 	assert.NotNil(t, log)
 }
