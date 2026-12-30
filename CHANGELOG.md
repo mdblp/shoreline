@@ -3,7 +3,7 @@
 Shoreline is the module that manages user accounts and authentication.
 
 
-## 3.1.0 - 2026-12-30
+## 3.0.1 - 2026-12-30
 ### Fixed
 - Fix CVE
 
