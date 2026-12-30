@@ -3,6 +3,10 @@
 Shoreline is the module that manages user accounts and authentication.
 
 
+## 3.0.1 - 2026-12-30
+### Fixed
+- Fix CVE
+
 ## 3.0.0 - 2026-12-02
 ### Changed
 - YLP-3573 Remove user routes, just keep login/logout routes
